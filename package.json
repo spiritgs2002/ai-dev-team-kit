@@ -1,0 +1,9 @@
+{
+  "name": "ai-dev-team-kit",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "set -e; for f in scripts/*.mjs; do node --check \"$f\"; done; python3 -m py_compile scripts/feishu_relay.py; bash -n scripts/feishu-watchdog.sh; python3 -m json.tool workflows/review-monitor.workflow.json >/dev/null",
+    "test": "node --test scripts/failover-handoff.test.mjs"
+  }
+}

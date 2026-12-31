@@ -1,0 +1,137 @@
+{
+  "name": "MyApp review monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ],
+      "name": "Every six hours",
+      "id": "review-0"
+    },
+    {
+      "parameters": {
+        "jsCode": "const APPS = [{name:'MyApp', appId:'<APP_STORE_ID>', dir:'$AUTODEV_WORKSPACE/MyApp'}];\nif (!/^\\d+$/.test(APPS[0].appId)) throw new Error('Set a numeric App Store ID');\n\nconst sd = $getWorkflowStaticData('global');\nsd.seen = sd.seen || {};\nconst out = [];\nfor (const app of APPS) {\n  if (!app.appId) continue;\n  for (const cc of ['us','cn']) {\n    try {\n      const data = await this.helpers.httpRequest({url:`https://itunes.apple.com/${cc}/rss/customerreviews/id=${app.appId}/sortBy=mostRecent/json`, method:'GET', json:true});\n      const entries = (data.feed && data.feed.entry) ? (Array.isArray(data.feed.entry)?data.feed.entry:[data.feed.entry]) : [];\n      for (const e of entries) {\n        if (!e['im:rating']) continue;\n        const rating = parseInt(e['im:rating'].label,10);\n        const id = e.id.label;\n        if (!(rating >= 1 && rating <= 3) || sd.seen[id]) continue;\n        sd.seen[id] = Date.now();\n        const title = e.title.label, body = e.content.label, author = e.author.name.label, version = e['im:version'] ? e['im:version'].label : '';\n        out.push({pairedItem:{item:0},json:{\n          title:`[差评修复] ${app.name} ${rating}星: ${title}`,\n          body:`App: ${app.name} 区域:${cc} 版本:${version}\\n评分: ${rating}/5 作者: ${author}\\n标题: ${title}\\n内容: ${body}\\n项目目录: ${app.dir}\\n\\n任务: 分析这条差评指出的问题，定位根因并修复，补测试，build/test 全绿后汇报老板。不要直接提交 App Store 审核，等老板确认。`,\n          subject:`⚠️ ${app.name} 新差评 ${rating}星`,\n          text:`${title}\\n${body}\\n\\n已自动派修复任务到平台。`\n        }});\n      }\n    } catch(err) { console.warn('Feed unavailable', cc) }\n  }\n}\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ],
+      "name": "Reviews",
+      "id": "review-1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.RELAY_URL + '/task' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({title: $json.title, body: $json.body}) }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.RELAY_TOKEN }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        220
+      ],
+      "name": "Dispatch",
+      "id": "review-2"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.RELAY_URL + '/feishu' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({subject: $('Reviews').item.json.subject, text: $('Reviews').item.json.text}) }}",
+        "options": {
+          "timeout": 60000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.RELAY_TOKEN }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        380
+      ],
+      "name": "Notify",
+      "id": "review-3"
+    }
+  ],
+  "connections": {
+    "Every six hours": {
+      "main": [
+        [
+          {
+            "node": "Reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reviews": {
+      "main": [
+        [
+          {
+            "node": "Dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dispatch": {
+      "main": [
+        [
+          {
+            "node": "Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

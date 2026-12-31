@@ -1,0 +1,10 @@
+import { openAsBlob } from 'node:fs';
+import { basename } from 'node:path';
+import { send } from './feishu.mjs';
+const [path, name] = process.argv.slice(2);
+if (!path) throw new Error('Expected file path');
+const form = new FormData();
+form.set('file_type', 'stream');
+form.set('file_name', name || basename(path));
+form.set('file', await openAsBlob(path), name || basename(path));
+await send('file', form);
